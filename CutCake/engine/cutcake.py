@@ -633,19 +633,98 @@ def clean_word(w, strip):
     return w
 
 
-def group_lines(words, max_words, max_chars):
-    """Agrupa as palavras em linhas curtas (cabem no 9:16), quebrando em pausa e fim de frase."""
-    lines, cur = [], []
+# palavras que nao devem ficar sozinhas no fim da linha (passam para a linha de baixo quando cabe)
+WEAK_END = set(norm(w) for w in (
+    "a o as os um uma uns umas de da do das dos em na no nas nos num numa por pela pelo pelas pelos "
+    "pra pro pras pros para com e ou que se mas nem ao aos à às sua seu suas seus meu minha meus minhas "
+    "nosso nossa nossos nossas teu tua lhe me te nos vos esse essa este esta isso isto aquele aquela").split())
+RE_BREAK = re.compile(r"[,;:.?!…]+[\"'”»)]*$")
+
+
+def _line_len(line, strip):
+    return len(" ".join(clean_word(w[0], strip) for w in line))
+
+
+def _split_phrase(p, max_words, max_chars, strip):
+    """Divide um trecho (entre duas pontuacoes) em linhas, escolhendo os pontos de quebra pelo
+    menor "custo": linha terminando em palavra fraca (as, de, que...) custa caro, linha de 1 palavra
+    sobrando tambem, e linhas desequilibradas um pouco (5 palavras com maximo 3 = 3 + 2).
+    Tenta com o minimo de linhas e com uma a mais, e fica com o melhor."""
+    L = len(p)
+    if L <= 1:
+        return [p]
+    weak = [norm(w[0]) in WEAK_END for w in p]
+    best = None
+    m = max(1, -(-L // max_words))
+    first = None                                  # menor numero de linhas que cabe (as letras podem pedir mais)
+    n = m
+    while n <= L and (first is None or n <= first + 1):
+        avg = L / float(n)
+        INF = float("inf")
+        dp = [[INF] * (L + 1) for _ in range(n + 1)]
+        back = [[0] * (L + 1) for _ in range(n + 1)]
+        dp[0][0] = 0.0
+        for j in range(1, n + 1):
+            for k in range(1, L + 1):
+                for size in range(1, max_words + 1):
+                    i = k - size
+                    if i < 0 or dp[j - 1][i] == INF:
+                        continue
+                    line = p[i:k]
+                    if _line_len(line, strip) > max_chars and size > 1:
+                        continue
+                    c = (size - avg) ** 2
+                    if weak[k - 1] and k < L:
+                        c += 10.0                 # termina em palavra fraca (no fim do trecho tudo bem)
+                    if size == 1:
+                        c += 4.0                  # palavra sozinha na linha
+                    if dp[j - 1][i] + c < dp[j][k]:
+                        dp[j][k] = dp[j - 1][i] + c
+                        back[j][k] = i
+        if dp[n][L] == INF:
+            n += 1
+            continue
+        if first is None:
+            first = n
+        cost = dp[n][L] + (n - first) * 6.0
+        if best is None or cost < best[0]:
+            lines, k = [], L
+            for j in range(n, 0, -1):
+                i = back[j][k]
+                lines.append(p[i:k])
+                k = i
+            best = (cost, lines[::-1])
+        n += 1
+    if best is None:                              # nada coube: uma palavra por linha
+        return [[w] for w in p]
+    return best[1]
+
+
+def group_lines(words, max_words, max_chars, strip=True):
+    """Agrupa as palavras em linhas curtas (cabem no 9:16).
+
+    1. Separa em trechos pela pontuacao (, ; : . ? ! ...) e pelas pausas da fala (mais de 0,6 s).
+       A pontuacao ainda esta nas palavras aqui, mesmo com "tirar a pontuacao" ligado.
+    2. Divide cada trecho em linhas equilibradas, respeitando palavras e letras por linha.
+    3. Evita terminar a linha com palavra fraca ("as", "de", "que"...) e palavra sozinha na linha.
+    Um trecho de 1 palavra ("Entao,", "eles...") junta com o seguinte e entra na divisao dele."""
+    phrases, cur = [], []
     for i, w in enumerate(words):
-        if cur:
-            text_len = len(" ".join(x[0] for x in cur + [w]))
-            gap = w[1] - cur[-1][2]
-            if len(cur) >= max_words or text_len > max_chars or gap > 0.6 or re.search(r"[.?!…]$", cur[-1][0]):
-                lines.append(cur)
-                cur = []
         cur.append(w)
-    if cur:
-        lines.append(cur)
+        nxt = words[i + 1] if i + 1 < len(words) else None
+        if nxt is None or RE_BREAK.search(w[0]) or nxt[1] - w[2] > 0.6:
+            phrases.append(cur)
+            cur = []
+    merged = []
+    for p in phrases:
+        prev = merged[-1] if merged else None
+        if prev is not None and len(prev) == 1 and p[0][1] - prev[-1][2] <= 1.2:
+            merged[-1] = prev + p
+        else:
+            merged.append(p)
+    lines = []
+    for p in merged:
+        lines.extend(_split_phrase(p, max_words, max_chars, strip))
     return lines
 
 
@@ -657,7 +736,7 @@ def build_captions(trans, opts, rng=None):
         words = [w for w in words if rng[0] - 0.01 <= (w[1] + w[2]) / 2 <= rng[1] + 0.01]
     if not words:
         fail("não encontrei fala neste trecho.")
-    lines = group_lines(words, max(1, int(o["words"])), max(4, int(o["max_chars"])))
+    lines = group_lines(words, max(1, int(o["words"])), max(4, int(o["max_chars"])), o["strip_punct"])
     cues = []   # (inicio, fim, texto)
 
     def tx(w):

@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.0.6 — dezembro de 2026
+
+**Nesta versão**
+
+- **Legendas com quebra de linha mais inteligente.** Antes o CutCake só contava as palavras (ex.: de 3 em 3). Agora:
+  - **quebra a linha nas vírgulas e nos pontos**, mesmo com "Tirar a pontuação" ligado. Ex.: "Deus ouve / as nossas orações / então não deixe / de orar", em vez de "Deus ouve as / nossas orações então / não deixe de / orar";
+  - **divide cada frase em linhas parecidas** (5 palavras com máximo de 3 viram 3 + 2) e quase nunca deixa uma palavra sozinha na linha;
+  - **evita terminar a linha em palavra solta**, como "de", "as", "que" ou "no", passando ela para a linha de baixo.
+  - O "Palavras por linha" e o "Letras por linha" continuam valendo como máximo.
+
+**O que o CutCake faz**
+
+- **Sincronizar**: procura alguns trechos curtos de cada clipe no áudio da referência e faz o ajuste fino, com precisão menor que 1 quadro. Se os microfones forem muito diferentes, compara pela fala. Cada vídeo anda junto com o seu áudio, e o clipe só é movido quando o selo é bom.
+- **Takes**: acha o take bom dos avisos pelo gatilho falado, marca na timeline e monta os takes um em seguida do outro.
+- **Colar cortes** (no Caçar): cole a mensagem com os tempos dos cortes (ex.: `23:35 - 25:15 — texto`) e o CutCake cria os marcadores de corte, pelo tempo da timeline ou do clipe, com opção de ajustar as pontas pela fala.
+- **Caçar**: transcreve a pregação no próprio computador (Whisper, sem internet) e marca os trechos com mais cara de corte como marcadores com duração, com nota de 0 a 100% e o motivo (pergunta, voz forte, história...).
+- **Legendar**: cria as legendas a partir da transcrição, com um áudio só (você escolhe a trilha) e linhas que quebram nas vírgulas e pontos, em **máquina de escrever** ou **subida com opacidade**, palavra por palavra ou linha por linha. Tem os botões **Upgrade para gráfico** e **Animar subida**.
+- **Zoom**: zoom suave nos trechos com marcadores de zoom (marque pelos clipes selecionados ou pelo In/Out), por cima do tracking do GTA, com intensidade, rampa e foco ajustáveis.
+- **Render**: manda cada marcador de corte para a fila do Media Encoder, com o preset, a pasta e o nome escolhidos (ex.: `18.10 - corte 3`), avisa se o arquivo já existir e acompanha o render até o fim.
+- **Fila com progresso**, tempo estimado, sons, notificação ao terminar e barra no ícone do Premiere (Windows).
+- **Configurações**: modelo da transcrição, placa de vídeo, cores dos marcadores, palavras do Caçador, gatilhos dos Takes, funções visíveis, tamanho da interface e suporte.
+
 ## v1.0.5 — dezembro de 2026
 
 **Nesta versão**
