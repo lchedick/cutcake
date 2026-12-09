@@ -177,4 +177,24 @@ function takeSeq(){
   ok(JSON.parse(ctx.cc_graphicsCount()).count===1, "conta 1 gráfico");
   seq.vt[1].push(new M.Clip({name:"Gráfico", start:3, end:4, media:""})); ok(JSON.parse(ctx.cc_graphicsCount()).count===2, "conta o gráfico novo");
 }
+// ---- 12. Colar cortes: tempo da timeline ou do clipe
+{
+  const pi=new M.PItem("C:/culto/pregacao.mp4", 4000, true, true);
+  // o arquivo começa a ser usado em 10:00 (In) e está a partir de 5 s na timeline; depois foi picotado
+  const a1=new M.Clip({name:"pregacao.mp4", mediaType:"Audio", start:5, end:1205, inPoint:600, media:pi.media, pi});
+  const a2=new M.Clip({name:"pregacao.mp4", mediaType:"Audio", start:1300, end:2500, inPoint:1900, media:pi.media, pi});
+  const mesa=new M.Clip({name:"mesa.wav", mediaType:"Audio", start:0, end:3000, inPoint:0, media:"C:/culto/mesa.wav"});
+  const seq=new M.Seq({video:[[]], audio:[[a1, a2],[mesa]], endSec:3000}); const {ctx}=load(seq);
+  let r=JSON.parse(ctx.cc_mapCuts({mode:"timeline", cuts:[{a:1415,b:1515},{a:3100,b:3200}]}));
+  ok(r.cuts[0].ok && r.cuts[0].a===1415 && r.cuts[0].b===1515 && !r.cuts[1].ok, "timeline: tempo igual, e depois do fim avisa");
+  r=JSON.parse(ctx.cc_mapCuts({mode:"clip", cuts:[{a:1415,b:1515},{a:2000,b:2100},{a:300,b:400},{a:1820,b:1880},{a:1700,b:2000}]}));
+  ok(r.ref==="pregacao.mp4", "clipe: sem seleção, usa o da trilha de áudio mais baixa");
+  ok(r.cuts[0].ok && Math.abs(r.cuts[0].a-(5+815))<1e-6 && Math.abs(r.cuts[0].b-(5+915))<1e-6, "clipe: 23:35 do arquivo vira a posição certa na timeline");
+  ok(r.cuts[1].ok && Math.abs(r.cuts[1].a-(1300+100))<1e-6, "clipe picotado: acha o pedaço certo");
+  ok(!r.cuts[2].ok && /fora do clipe/.test(r.cuts[2].why), "antes do In do clipe: fora");
+  ok(!r.cuts[3].ok, "corte que cai no buraco entre os pedaços: fora");
+  ok(r.cuts[4].ok && Math.abs(r.cuts[4].a-1105)<1e-6 && Math.abs(r.cuts[4].b-1400)<1e-6, "corte que atravessa a emenda: começo num pedaço, fim no outro");
+  mesa.selected=true; r=JSON.parse(ctx.cc_mapCuts({mode:"clip", cuts:[{a:60,b:120}]}));
+  ok(r.ref==="mesa.wav" && r.cuts[0].a===60, "clipe: usa o selecionado");
+}
 console.log("host.jsx: " + pass + " checagens ok");

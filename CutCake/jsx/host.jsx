@@ -778,6 +778,57 @@ function cc_takesMontage(d) {
     } catch (e) { return cc_err("Erro ao montar os takes: " + e.toString()); }
 }
 
+// ------------------------------------------------------------ Colar cortes
+// Converte os tempos colados (mensagem com "23:35 - 25:15 — texto") em tempo da sequencia.
+// d = { mode: "timeline" | "clip", cuts: [{ a, b }] }
+// - timeline: 23:35 e o 23:35 da sequencia aberta;
+// - clip: 23:35 e o 23:35 dentro do arquivo do clipe (o selecionado; sem selecao, o da trilha de
+//   audio mais baixa), onde quer que ele esteja. Se o arquivo estiver picotado em varios clipes
+//   na timeline, cada ponta procura o pedaco que tem aquele tempo.
+function cc_mapCuts(d) {
+    try {
+        var seq = app.project.activeSequence;
+        if (!seq) return cc_err("Abra uma sequência na timeline.");
+        var end = cc_seqEnd(seq), out = [], i, j, ref = null, refName = "";
+        if (d.mode === "clip") {
+            var map = cc_trackMap(seq), sel = seq.getSelection(), cand = [];
+            for (i = 0; i < sel.length; i++) if (cc_mediaPath(sel[i])) cand.push(sel[i]);
+            if (!cand.length) {
+                for (i = 0; i < seq.audioTracks.numTracks && !cand.length; i++)
+                    for (j = 0; j < seq.audioTracks[i].clips.numItems; j++)
+                        if (cc_mediaPath(seq.audioTracks[i].clips[j])) { cand.push(seq.audioTracks[i].clips[j]); break; }
+            }
+            if (!cand.length) return cc_err("Não achei o clipe. Selecione o clipe da pregação na timeline.");
+            // prioridade: audio antes de video, trilha mais baixa
+            var prio = function (it) { var f = map[it.nodeId]; return f ? (f.type === "Audio" ? 0 : 100) + f.track : 500; };
+            cand.sort(function (x, y) { return prio(x) - prio(y); });
+            ref = cc_mediaPath(cand[0]); refName = cand[0].name;
+            var pieces = cc_allClips(seq), same = [];
+            for (i = 0; i < pieces.length; i++) if (cc_mediaPath(pieces[i].clip) === ref) same.push(pieces[i].clip);
+            var toSeq = function (t) {
+                for (var k = 0; k < same.length; k++) {
+                    var c = same[k], cin = cc_sec(c.inPoint), cout = cc_sec(c.outPoint), sp = cc_speed(c);
+                    if (t >= cin - 0.05 && t <= cout + 0.05) return cc_sec(c.start) + (t - cin) / sp;
+                }
+                return null;
+            };
+            for (i = 0; i < d.cuts.length; i++) {
+                var a = toSeq(d.cuts[i].a), b = toSeq(d.cuts[i].b);
+                if (a === null || b === null) out.push({ ok: false, why: "fora do clipe" });
+                else if (b - a < 0.5) out.push({ ok: false, why: "o fim cai antes do começo na timeline" });
+                else out.push({ ok: true, a: cc_round(a), b: cc_round(b) });
+            }
+        } else {
+            for (i = 0; i < d.cuts.length; i++) {
+                var x = d.cuts[i];
+                if (x.a >= end) out.push({ ok: false, why: "depois do fim da sequência" });
+                else out.push({ ok: true, a: cc_round(x.a), b: cc_round(Math.min(x.b, end)) });
+            }
+        }
+        return cc_str({ sequenceId: seq.sequenceID, seqName: seq.name, seqEnd: cc_round(end), cuts: out, ref: refName });
+    } catch (e) { return cc_err("Erro ao ler os tempos: " + e.toString()); }
+}
+
 // ------------------------------------------------------------ legendas: conferir o Upgrade para grafico
 // quantos clipes de video sem arquivo de midia (graficos, titulos) a sequencia tem
 function cc_graphicsCount() {

@@ -123,6 +123,7 @@
     capStyle: "rise", capMode: "line", cWords: "4", cChars: "24", cDur: "25", cDist: "40", cUpper: "0", cPunct: "1", cRange: "1",
     zAmount: "15", zRamp: "4", zFocus: "0.5", zForce: "0",
     tPause: "20", tPad: "3", tReplace: "1", tUse: "own", tSil: "10", tAfter: "", tBefore: "",
+    pMode: "timeline", pSnap: "0", pReplace: "1",
     rPreset: "", rFolder: "", rName: "{data} - corte {n}", rStart: "1",
     model: "auto", gpu: "1", colorCut: "0", colorZoom: "4", colorTake: "6", lists: "",
     sounds: "1", vol: "100", notify: "1", fgonly: "1", autoupd: "1", ui: "1",
@@ -160,13 +161,13 @@
   function fitActions() {
     var z = Number(load("ui", "1")) || 1;
     var w = window.innerWidth / z - 24;
-    each(document.querySelectorAll(".actions"), function (a) { a.classList.toggle("stack", w < 270); });
+    each(document.querySelectorAll(".actions"), function (a) { a.classList.toggle("stack", w < (a.classList.contains("three") ? 330 : 270)); });
     $("home").classList.toggle("one", w < 270);
   }
   window.addEventListener("resize", fitActions);
 
   var SLIDERS = ["sPoints", "sSeg", "tPause", "tPad", "tSil", "hCount", "hMin", "hMax", "cWords", "cChars", "cDur", "cDist", "zAmount", "zRamp", "vol"];
-  var CHECKS = { tReplace: "tReplace", hReplace: "hReplace", hRange: "hRange", cUpper: "cUpper", cPunct: "cPunct", cRange: "cRange", zForce: "zForce",
+  var CHECKS = { pSnap: "pSnap", pReplace: "pReplace", tReplace: "tReplace", hReplace: "hReplace", hRange: "hRange", cUpper: "cUpper", cPunct: "cPunct", cRange: "cRange", zForce: "zForce",
                  rStart: "rStart", optGpu: "gpu", optSounds: "sounds", optNotify: "notify", optFgOnly: "fgonly", optAutoUpd: "autoupd" };
   function refresh() {
     // a duracao maxima nunca fica abaixo da minima
@@ -213,6 +214,7 @@
     $("rName").value = load("rName", DEF.rName);
     setSeg("sSpeech", load("sSpeech", DEF.sSpeech));
     setSeg("tUse", load("tUse", DEF.tUse));
+    setSeg("pMode", load("pMode", DEF.pMode));
     setSeg("capStyle", load("capStyle", DEF.capStyle));
     setSeg("capMode", load("capMode", DEF.capMode));
     setSeg("zFocus", load("zFocus", DEF.zFocus));
@@ -225,7 +227,7 @@
     applyTabs();
     refresh();
   }
-  [["sSpeech", "sSpeech"], ["tUse", "tUse"], ["capStyle", "capStyle"], ["capMode", "capMode"], ["zFocus", "zFocus"], ["model", "model"]].forEach(function (p) {
+  [["sSpeech", "sSpeech"], ["tUse", "tUse"], ["pMode", "pMode"], ["capStyle", "capStyle"], ["capMode", "capMode"], ["zFocus", "zFocus"], ["model", "model"]].forEach(function (p) {
     $(p[0]).addEventListener("click", function (e) {
       var b = e.target.closest("button"); if (!b) return;
       setSeg(p[0], b.dataset.v); save(p[1], b.dataset.v); refresh();
@@ -504,12 +506,17 @@
     $("cancel").hidden = !(q.active && q.cancelable);
     $("eta").hidden = !(q.active && q.eta);
     if (q.eta) $("etaText").textContent = q.eta;
-    $("qclear").hidden = !!q.active || !q.items.length || q.items.some(function (it) { return it.state === "queued" || it.state === "running"; });
+    // no Render o botao fica sempre liberado: se o Media Encoder nao avisar o fim, a fila nunca prende
+    $("qclear").hidden = !q.items.length || (tab !== "render" && (!!q.active || q.items.some(function (it) { return it.state === "queued" || it.state === "running"; })));
   }
   // "Limpar fila": so tira da tela o que ja terminou
   function clearQueue(k) {
     Object.assign(Q[k], { items: [], overall: 0, sub: "", note: "", eta: "", mission: "", statusMsg: "", statusCls: "", statusBig: false });
-    if (k === "render") renderJobs = {};
+    if (k === "render") {
+      renderJobs = {};
+      if (renderRun) { renderRun = null; taskbar.stop(); }
+      Q.render.active = false;
+    }
     if (k === tab) { setStatus(""); renderQueue(); } else updateHome();
   }
   $("qclear").addEventListener("click", function () { clearQueue(tab); });
@@ -536,7 +543,7 @@
   // "higiene" da fila: se o clipe (ou o marcador) de um item foi apagado da sequencia, o item sai
   var pruning = false;
   async function pruneQueues() {
-    if (pruning || busyEngine || renderRun || document.hidden) return;
+    if (pruning || busyEngine || document.hidden) return;
     if (TRACK_SEL[tab]) refreshTracks();
     var ask = {};
     Object.keys(Q).forEach(function (k) {
@@ -665,7 +672,7 @@
 
   function setBusy(b, kind) {
     busyEngine = b;
-    ["syncBtn", "sRead", "takesBtn", "takesMontage", "huntBtn", "huntClear", "capCreate", "capUpgrade", "updateBtn", "hdrUpdate", "installWhisper", "testPy", "clearCache"].forEach(function (id) { $(id).disabled = b; });
+    ["syncBtn", "sRead", "pasteBtn", "takesBtn", "takesMontage", "huntBtn", "huntClear", "capCreate", "capUpgrade", "updateBtn", "hdrUpdate", "installWhisper", "testPy", "clearCache"].forEach(function (id) { $(id).disabled = b; });
     refresh();
     if (!b) $("cancel").disabled = false;
   }
@@ -922,6 +929,149 @@
       }
     } catch (e) { qStatus("takes", e.message, "err", true); play("Alert_FAIL.mp3"); }
     $("takesMontage").disabled = busyEngine;
+  });
+
+  // ------------------------------------------------------------ COLAR CORTES
+  // Toda semana chega uma mensagem com os cortes ("23:35 - 25:15 — o amor de Rispa..."). Cola a
+  // mensagem inteira: o CutCake so usa as linhas com dois tempos e ignora o resto (titulo, emojis...).
+  var TIME_RE = "(\\d{1,2}(?::\\d{2}){1,2})";
+  var CUT_RE = new RegExp(TIME_RE + "\\s*(?:-|–|—|a|até|ate|to)\\s*" + TIME_RE + "(.*)$", "i");
+  function toSec(t) { var p = t.split(":").map(Number); return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p[0] * 60 + p[1]; }
+  function parseCuts(text) {
+    var cuts = [], bad = [];
+    String(text || "").split(/\r?\n/).forEach(function (line) {
+      var m = CUT_RE.exec(line);
+      if (!m) return;
+      var txt = m[3].replace(/^[\s\-–—:|•·]+/, "").trim();
+      if (/:[6-9]\d/.test(m[1] + " " + m[2])) { bad.push({ line: line.trim(), why: "tempo inválido" }); return; }
+      var a = toSec(m[1]), b = toSec(m[2]);
+      if (b <= a) { bad.push({ line: line.trim(), why: "o fim vem antes do começo" }); return; }
+      cuts.push({ a: a, b: b, text: txt, src: [a, b] });
+    });
+    return { cuts: cuts, bad: bad };
+  }
+  function fmtDur(s) { s = Math.round(s); return s < 60 ? s + "s" : Math.floor(s / 60) + "min" + (s % 60 ? (s % 60 < 10 ? "0" : "") + (s % 60) + "s" : ""); }
+  function fmtShift(d) { return (d >= 0 ? "+" : "−") + Math.abs(d).toFixed(1).replace(".", ",") + " s"; }
+  var P_HINT = {
+    timeline: "23:35 = 23:35 da timeline da sequência aberta.",
+    clip: "23:35 = 23:35 dentro do arquivo do clipe selecionado (sem seleção, o da trilha de áudio mais baixa), onde quer que ele esteja na timeline."
+  };
+  function pastePreview() {
+    save("pText", $("pText").value);
+    $("pModeHint").textContent = P_HINT[segVal("pMode")] || "";
+    var p = parseCuts($("pText").value), html = "";
+    if (!$("pText").value.trim()) { $("pPreview").innerHTML = ""; $("pCreate").disabled = true; return; }
+    if (!p.cuts.length) html = '<div class="ph">Não achei nenhum corte. Cada corte precisa de dois tempos na mesma linha, ex.: <b>23:35 - 25:15</b>.</div>';
+    else {
+      html = '<div class="ph">Entendi <b>' + esc(plural(p.cuts.length, "corte", "cortes")) + "</b>:</div><ol>" + p.cuts.map(function (c) {
+        return '<li><span class="tm">' + fmtClock(c.a) + " – " + fmtClock(c.b) + '</span> <span class="dur">(' + fmtDur(c.b - c.a) + ")</span>" +
+          (c.text ? '<span class="tx" title="' + esc(c.text) + '">' + esc(c.text) + "</span>" : "") + "</li>";
+      }).join("") + "</ol>";
+    }
+    if (p.bad.length) html += '<div class="warn">Pulei ' + esc(plural(p.bad.length, "linha", "linhas")) + ": " + p.bad.map(function (b) { return "“" + esc(b.line.slice(0, 40)) + "” (" + esc(b.why) + ")"; }).join("; ") + "</div>";
+    $("pPreview").innerHTML = html;
+    $("pCreate").disabled = !p.cuts.length || busyEngine;
+  }
+  function openPaste() {
+    if (!$("pText").value) $("pText").value = load("pText", "");
+    $("pasteModal").classList.add("show");
+    pastePreview();
+    setTimeout(function () { $("pText").focus(); }, 30);
+  }
+  function closePaste() { $("pasteModal").classList.remove("show"); }
+  $("pasteBtn").addEventListener("click", openPaste);
+  $("pasteClose").addEventListener("click", closePaste);
+  $("pCancel").addEventListener("click", closePaste);
+  $("pasteModal").addEventListener("mousedown", function (e) { if (e.target === $("pasteModal")) closePaste(); });
+  $("pText").addEventListener("input", pastePreview);
+  $("pMode").addEventListener("click", function () { setTimeout(pastePreview, 0); });
+
+  $("pCreate").addEventListener("click", async function () {
+    var p = parseCuts($("pText").value);
+    if (!p.cuts.length || busyEngine) return;
+    closePaste();
+    $("log").textContent = ""; qStatus("hunt", "");
+    var mode = segVal("pMode") || "timeline", snap = $("pSnap").checked, t0 = Date.now(), note = [];
+    var map;
+    try { map = await host("cc_mapCuts", { mode: mode, cuts: p.cuts.map(function (c) { return { a: c.a, b: c.b }; }) }); }
+    catch (e) { qStatus("hunt", e.message, "err", true); return; }
+    p.cuts.forEach(function (c, i) { var m = map.cuts[i]; c.ok = m.ok; c.why = m.why; if (m.ok) { c.a = m.a; c.b = m.b; } });
+    var good = p.cuts.filter(function (c) { return c.ok; }), out = p.cuts.filter(function (c) { return !c.ok; });
+    if (!good.length) {
+      qStatus("hunt", "Nenhum corte caiu dentro " + (mode === "clip" ? "do clipe" + (map.ref ? " (" + map.ref + ")" : "") : "da sequência") +
+              ". Confira a chave \"Considerar tempo\" (Timeline / Clipe).", "err", true);
+      play("Alert_FAIL.mp3");
+      return;
+    }
+    if (mode === "clip" && map.ref) note.push("Tempo do clipe " + map.ref + ".");
+    // ajustar as duas pontas pela fala (transcreve so uns segundos em volta de cada ponta)
+    if (snap) {
+      var sel = null;
+      try { sel = await host("cc_getJobs", jobsArg("hunt", false)); }
+      catch (e1) { note.push("Não ajustei pela fala: " + e1.message); }
+      if (sel) {
+        var wins = [];
+        good.forEach(function (c) {
+          [c.a, c.b].forEach(function (t) {
+            var j = sel.jobs.filter(function (x) { return t >= x.seq_start - 0.05 && t <= x.seq_end + 0.05; })[0];
+            if (!j) return;
+            var sp = j.speed || 1, w0 = Math.max(j.seq_start, t - 8), w1 = Math.min(j.seq_end, t + 8);
+            wins.push({ media: j.media, "in": j["in"] + (w0 - j.seq_start) * sp, out: j["in"] + (w1 - j.seq_start) * sp,
+                        seq_start: w0, seq_end: w1, speed: sp, name: j.name });
+          });
+        });
+        if (!wins.length) note.push("Não ajustei pela fala: não achei áudio embaixo dos cortes.");
+        else {
+          startQueue("hunt", "Colar cortes", good.map(function (c, i) {
+            return { name: "Corte " + (i + 1) + " · " + fmtClock(c.a), state: "queued", progress: 0, msg: "" };
+          }), map.sequenceId);
+          Q.hunt.sub = "Ajustando as pontas pela fala…";
+          var task = baseTask("snap", { jobs: wins, range: null });
+          task.cuts = good.map(function (c) { return { a: c.a, b: c.b }; });
+          task.snap = { max: 4 };
+          try {
+            var res = await engineTask(task, {
+              progress: function (pr) {
+                var n = good.length, k = Math.min(n - 1, Math.floor(pr * n));
+                Q.hunt.overall = pr; Q.hunt.eta = etaText(t0, pr);
+                Q.hunt.items.forEach(function (x, i) { x.state = i < k ? "ok" : i === k ? "running" : "queued"; x.progress = i === k ? pr * n - k : (i < k ? 1 : 0); });
+                qRender("hunt");
+              },
+              status: function (st) { Q.hunt.sub = st; qRender("hunt"); }
+            });
+            res.cuts.forEach(function (r, i) { good[i].a = r.a; good[i].b = r.b; good[i].snap = r; });
+            endQueue("hunt");
+          } catch (e2) {
+            var m2 = friendly(e2);
+            endQueue("hunt", m2 === "cancel" ? "cancel" : true);
+            if (m2 === "cancel") { qStatus("hunt", "Cancelado. Nenhum marcador foi criado."); Q.hunt.items = []; renderQueue(); return; }
+            note.push("Não ajustei pela fala (" + m2 + "). Usei os tempos exatos.");
+          }
+        }
+      }
+    }
+    try {
+      if ($("pReplace").checked) { try { await host("cc_clearMarkers", { sequenceId: map.sequenceId, tag: TAG_HUNT }); } catch (e3) { addLog(e3.message + "\n"); } }
+      var added = await host("cc_addMarkers", { sequenceId: map.sequenceId, color: colorCut(), items: good.map(function (c, i) {
+        return { start: c.a, end: c.b, name: "Corte " + (i + 1),
+                 comment: (c.text ? c.text + "\n" : "") + "Colado: " + fmtClock(c.src[0]) + " – " + fmtClock(c.src[1]) + (mode === "clip" ? " (tempo do clipe)" : "") + "\n" + TAG_HUNT };
+      }) });
+      var items = good.map(function (c, i) {
+        var adj = c.snap && c.snap.how && c.snap.how.length ? " · ajustado pela fala: começo " + fmtShift(c.snap.da) + ", fim " + fmtShift(c.snap.db) : "";
+        return { name: "Corte " + (i + 1) + " · " + fmtClock(c.a) + " (" + fmtDur(c.b - c.a) + ")", state: "info", icon: "Marker", st: "",
+                 t: c.a, guid: (added.guids || [])[i] || undefined, msg: (c.text ? "“" + c.text + "”" : "") + adj };
+      }).concat(out.map(function (c) {
+        return { name: fmtClock(c.src[0]) + " – " + fmtClock(c.src[1]), state: "skip", st: "Pulado", msg: "Fora: " + c.why + "." + (c.text ? " “" + c.text + "”" : "") };
+      }));
+      Object.assign(Q.hunt, { items: items, title: "Cortes colados", sequenceId: map.sequenceId, overall: 1, active: false, eta: "", sub: "", note: note.join(" ") });
+      qRender("hunt");
+      Q.hunt.lastSummary = "colados (" + mode + (snap ? ", ajustar pela fala" : "") + "): " + good.map(function (c) { return fmtClock(c.src[0]) + "-" + fmtClock(c.src[1]) + " -> " + c.a + "-" + c.b; }).join("; ");
+      var extra = [];
+      if (out.length) extra.push(plural(out.length, "fora", "fora") + (mode === "clip" ? " do clipe" : " da sequência"));
+      if (snap && !good.some(function (c) { return c.snap; })) extra.push("sem ajuste pela fala");
+      qMission("hunt", plural(good.length, "corte marcado", "cortes marcados"), fmtTime((Date.now() - t0) / 1000), extra.join(" · "));
+      play(extra.length ? "Alert_FAIL.mp3" : "Alert_OK.mp3");
+    } catch (e4) { qStatus("hunt", e4.message, "err", true); play("Alert_FAIL.mp3"); }
   });
 
   // ------------------------------------------------------------ CAÇAR
@@ -1364,7 +1514,7 @@
                                          jobs: jobs.map(function (j) { return { start: j.start, end: j.end, out: j.out }; }) });
       renderJobs = {};
       var items = jobs.map(function (j, i) {
-        var it = { name: j.name + "." + ext, state: "queued", progress: 0, t: j.start, jobID: res.ids[i],
+        var it = { name: j.name + "." + ext, state: "queued", progress: 0, t: j.start, jobID: res.ids[i], out: j.out,
                    st: start ? "Na fila" : "Aguardando", msg: fmtClock(j.start) + " – " + fmtClock(j.end) + " · " + Math.round(j.end - j.start) + "s" };
         renderJobs[String(res.ids[i])] = it;
         return it;
@@ -1406,19 +1556,53 @@
   function onEncoder(ev) {
     var d = ev && ev.data;
     if (typeof d === "string") { try { d = JSON.parse(d); } catch (e) { return; } }
-    if (!d || !d.jobID) return;
+    if (!d || (!d.jobID && !d.path)) return;
     var it = renderJobs[String(d.jobID)];
+    if (!it && d.path) {   // o aviso de "terminou" pode vir com outro numero de job: casa pelo arquivo
+      var np = normPath(d.path);
+      it = Q.render.items.filter(function (x) { return x.out && normPath(x.out) === np; })[0];
+    }
     if (!it) return;
+    it.lastEvent = Date.now();
+    if (it.state === "ok" || it.state === "fail" || it.state === "cancel") return;
     if (d.type === "progress") { it.state = "running"; it.progress = Math.min(0.99, Number(d.progress) || 0); }
     else if (d.type === "complete") { it.state = "ok"; it.progress = 1; it.st = undefined; }
     else if (d.type === "error") { it.state = "fail"; it.msg = d.msg || "O Media Encoder deu erro."; }
     else if (d.type === "canceled") { it.state = "cancel"; }
+    renderUpdate();
+  }
+  function normPath(p) { return String(p || "").replace(/\\/g, "/").toLowerCase(); }
+  function renderUpdate() {
     var items = Q.render.items;
     Q.render.overall = items.reduce(function (s, i) { return s + (i.state === "running" ? i.progress : i.state === "queued" ? 0 : 1); }, 0) / Math.max(1, items.length);
     if (renderRun) Q.render.eta = etaText(renderRun.t0, Q.render.overall);
     if (renderRun && items.every(function (i) { return i.state === "ok" || i.state === "fail" || i.state === "cancel"; })) finishRender(false);
     else qRender("render");
   }
+  // Plano B: o Premiere 26 nem sempre avisa quando o Media Encoder termina (v1.0.4: fila parada em 99%
+  // com tudo renderizado). A cada 2 s o painel olha o arquivo de saida de quem ainda nao terminou:
+  // - progresso acima de 98% e o arquivo parado (mesmo tamanho) por 3 s -> pronto;
+  // - sem nenhum aviso do Media Encoder ha 20 s e o arquivo parado ha 20 s -> pronto.
+  var RENDER_STABLE = 3000, RENDER_SILENT = 20000;
+  function renderWatch() {
+    if (!renderRun) return;
+    var now = Date.now(), changed = false;
+    Q.render.items.forEach(function (it) {
+      if (!it.out || it.state === "ok" || it.state === "fail" || it.state === "cancel") return;
+      var size = -1;
+      try { size = fs.statSync(it.out).size; } catch (e) { size = -1; }
+      if (size <= 0) { it.lastSize = size; it.sizeSince = now; return; }
+      if (size !== it.lastSize) { it.lastSize = size; it.sizeSince = now; return; }
+      var still = now - (it.sizeSince || now);
+      var quiet = now - (it.lastEvent || renderRun.t0);
+      if ((it.progress >= 0.98 && still >= RENDER_STABLE) || (quiet >= RENDER_SILENT && still >= RENDER_SILENT)) {
+        it.state = "ok"; it.progress = 1; it.st = undefined; changed = true;
+        addLog("render: " + path.basename(it.out) + " pronto (conferido pelo arquivo)\n");
+      }
+    });
+    if (changed) renderUpdate();
+  }
+  setInterval(renderWatch, 2000);
   try { cep.addEventListener("com.lchedick.cutcake.encoder", onEncoder); } catch (e) { addLog("eventos do Media Encoder: " + e.message + "\n"); }
 
   // ------------------------------------------------------------ transcricao (Whisper)
@@ -1502,7 +1686,7 @@
   $("closeConfig").addEventListener("click", closeConfig);
   $("config").addEventListener("mousedown", function (e) { if (e.target === $("config")) closeConfig(); });
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") { closeConfig(); closeNotes(); if ($("askModal").classList.contains("show")) $("askClose").click(); }
+    if (e.key === "Escape") { closeConfig(); closeNotes(); closePaste(); if ($("askModal").classList.contains("show")) $("askClose").click(); }
   });
   $("ghLink").addEventListener("click", function () { openURL("https://github.com/" + INFO.repo); });
 
@@ -1547,6 +1731,7 @@
       "Ajustes: modelo=" + segVal("model") + " gpu=" + $("optGpu").checked + " cortes=" + $("hCount").value + " dur=" + $("hMin").value + "-" + $("hMax").value +
         " legenda=" + segVal("capStyle") + "/" + segVal("capMode") + "/" + $("cWords").value + " zoom=" + $("zAmount").value + "%/" + $("zRamp").value +
         " foco=" + segVal("zFocus") + " cores=" + colorCut() + "/" + colorZoom() + "/" + colorTake() + " preset=" + $("rPreset").value,
+      "Colar cortes: tempo=" + segVal("pMode") + " ajustar=" + $("pSnap").checked + " apagar=" + $("pReplace").checked,
       "Áudio: caçar=" + trackVal("hunt") + " legendar=" + trackVal("captions") + " takes=" + trackVal("takes"),
       "Takes: pausa=" + $("tPause").value / 10 + " silêncio=" + $("tSil").value / 10 + " folga=" + $("tPad").value / 10 + " usa=" + segVal("tUse") +
         " depois=" + linesOf("tAfter").join("/") + " antes=" + (linesOf("tBefore").join("/") || "-"),

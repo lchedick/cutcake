@@ -717,6 +717,65 @@ def build_captions(trans, opts, rng=None):
     return "\n".join(srt), len(out), len(lines)
 
 
+# ---------------------------------------------------------------- Colar cortes: ajustar pela fala
+DEFAULT_SNAP = {"max": 4.0, "pause": 0.5, "pad_in": 0.15, "pad_out": 0.35}
+
+
+def snap_cuts(trans, cuts, opts=None):
+    """Leva as pontas de cada corte para o comeco/fim de frase mais perto (no maximo `max` s).
+
+    Pontas candidatas: comeco e fim de frase (pontuacao) e as bordas de pausas de pelo menos
+    `pause` s. Se nao houver nenhuma perto, a ponta so sai do meio da palavra (se estiver dentro
+    de uma). As pontas nunca cruzam: o corte fica com pelo menos 1 s."""
+    o = dict(DEFAULT_SNAP)
+    o.update({k: v for k, v in (opts or {}).items() if v is not None})
+    words = merge_words(trans)
+    mx, gap = float(o["max"]), float(o["pause"])
+    starts, ends = [], []
+    for i, w in enumerate(words):
+        prev = words[i - 1] if i else None
+        nxt = words[i + 1] if i + 1 < len(words) else None
+        if prev is None or w[1] - prev[2] >= gap or re.search(r"[.?!…]$", prev[0]):
+            starts.append(w[1])
+        if nxt is None or nxt[1] - w[2] >= gap or re.search(r"[.?!…]$", w[0]):
+            ends.append(w[2])
+
+    def inside(t):
+        for w in words:
+            if w[1] < t < w[2]:
+                return w
+        return None
+
+    def nearest(cands, t):
+        best = None
+        for c in cands:
+            if abs(c - t) <= mx and (best is None or abs(c - t) < abs(best - t)):
+                best = c
+        return best
+
+    out = []
+    for c in cuts:
+        a, b = float(c["a"]), float(c["b"])
+        na, nb = nearest(starts, a), nearest(ends, b)
+        how = []
+        if na is not None:
+            a2 = na - o["pad_in"]
+            how.append("começo")
+        else:
+            w = inside(a)
+            a2 = (w[1] - o["pad_in"]) if w else a
+        if nb is not None:
+            b2 = nb + o["pad_out"]
+            how.append("fim")
+        else:
+            w = inside(b)
+            b2 = (w[2] + o["pad_out"]) if w else b
+        if b2 - a2 < 1.0:           # nunca inverter nem encolher demais
+            a2, b2, how = a, b, []
+        out.append({"a": round(a2, 3), "b": round(b2, 3), "da": round(a2 - a, 3), "db": round(b2 - b, 3), "how": how})
+    return out
+
+
 # ---------------------------------------------------------------- comandos
 def cmd_check():
     res = {"python": sys.version.split()[0], "faster_whisper": "", "cuda": False, "gpu": gpu_name(),
@@ -779,7 +838,7 @@ def cmd_run(task_path, out_path):
     with open(task_path, "r", encoding="utf-8") as fh:
         task = json.load(fh)
     action = task.get("action")
-    if action not in ("hunt", "captions", "transcribe", "sync", "takes"):
+    if action not in ("hunt", "captions", "transcribe", "sync", "takes", "snap"):
         fail("ação desconhecida: %s" % action)
     t0 = time.time()
     last = [0.0]
@@ -805,6 +864,9 @@ def cmd_run(task_path, out_path):
     if action == "hunt":
         log("STATUS Procurando os melhores trechos...")
         res.update(analyse(trans, task.get("hunt")))
+    elif action == "snap":
+        log("STATUS Ajustando as pontas pela fala...")
+        res["cuts"] = snap_cuts(trans, task.get("cuts") or [], task.get("snap"))
     elif action == "takes":
         import takes as takesmod
         log("STATUS Procurando os takes...")

@@ -60,6 +60,7 @@
   .btn.full { width:100%; }
   .btn.small { font-size:11.5px; padding:4px 10px; }
   .actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .actions.three { grid-template-columns:1fr 1fr 1fr; }
   .actions.stack { grid-template-columns:1fr; }
   .actions.stack .btn { flex-direction:row; gap:10px; }
   .styles .stylebtn { color:var(--muted); font-weight:500; }
@@ -308,6 +309,19 @@
   .ask-body { font-size:12px; line-height:1.5; padding-top:8px; }
   .ask-body ul { margin:6px 0 0; padding-left:18px; color:var(--muted); font-size:11.5px; max-height:140px; overflow:auto; }
   .ask-btns { display:flex; flex-direction:column; gap:6px; margin-top:12px; }
+
+  /* Colar cortes: o que foi entendido */
+  .preview { margin-top:12px; border-top:1px solid var(--line); padding-top:8px; font-size:11.5px; }
+  .preview:empty { display:none; }
+  .preview .ph { color:var(--muted); margin-bottom:4px; }
+  .preview .ph b { color:var(--text); }
+  .preview ol { margin:0; padding-left:20px; max-height:170px; overflow:auto; }
+  .preview li { margin:3px 0; }
+  .preview .tm { font-variant-numeric:tabular-nums; color:#fff; font-weight:600; white-space:nowrap; }
+  .preview .dur { color:var(--muted); }
+  .preview .tx { color:var(--muted); display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .preview li.bad .tm { color:var(--err); }
+  .preview .warn { color:var(--warn); margin-top:4px; }
 </style>
 </head>
 <body>
@@ -422,7 +436,9 @@
 
   <!-- ===================================================== CAÇAR -->
   <section class="tab" id="tab-hunt" hidden>
-    <div class="actions">
+    <div class="actions three">
+      <button class="btn" id="pasteBtn" title="Cole a mensagem com os tempos dos cortes (ex.: 23:35 - 25:15) e crie os marcadores">
+        <i class="ico" data-i="Paste"></i>Colar cortes</button>
       <button class="btn" id="huntBtn" title="Transcreve e marca na timeline os trechos com mais cara de corte">
         <i class="ico" data-i="Hunt"></i>Caçar trechos</button>
       <button class="btn secondary" id="huntClear" title="Apaga os marcadores criados pelo Caçador nesta sequência">
@@ -450,7 +466,7 @@
         <div class="hint">As palavras que o Caçador procura ficam em Configurações → Caçador.</div>
       </details>
     </div>
-    <div class="hint pad">Sem nada selecionado, o Caçador usa a primeira trilha de áudio com clipes. Os cortes viram marcadores com duração na cor de corte.</div>
+    <div class="hint pad">"Colar cortes" cria os marcadores a partir da mensagem com os tempos dos cortes. "Caçar trechos" procura sozinho: sem nada selecionado, usa a primeira trilha de áudio com clipes. Os cortes viram marcadores com duração na cor de corte.</div>
   </section>
 
   <!-- ===================================================== LEGENDAR -->
@@ -592,7 +608,7 @@
     </div>
   </div>
 </main>
-<footer id="footer">CutCake | v1.0.4 | Desenvolvido por Lucas Chedick</footer>
+<footer id="footer">CutCake | v1.0.5 | Desenvolvido por Lucas Chedick</footer>
 
 <div class="modal" id="config">
   <div class="sheet" role="dialog" aria-label="Configurações">
@@ -733,6 +749,38 @@
       <button class="close" id="closeNotes" title="Fechar (Esc)">×</button>
     </div>
     <div class="sheet-body"><div class="notes-sub" id="notesDate"></div><div class="notes" id="notesBody"></div></div>
+  </div>
+</div>
+
+<div class="modal" id="pasteModal">
+  <div class="sheet" role="dialog" aria-label="Colar cortes">
+    <div class="sheet-head">
+      <i class="ico sm" data-i="Paste"></i>
+      <h2>Colar cortes</h2>
+      <button class="close" id="pasteClose" title="Fechar (Esc)">×</button>
+    </div>
+    <div class="sheet-body">
+      <div class="field" style="margin-top:10px">
+        <div class="lbl">Cole a mensagem com os cortes</div>
+        <textarea id="pText" rows="8" spellcheck="false" placeholder="Cortes:&#10;&#10;23:35 - 25:15 — o amor incondicional...&#10;26:35 - 27:49 — ficamos presos ao passado...&#10;&#10;Pode colar a mensagem inteira: o CutCake só usa as linhas com dois tempos."></textarea>
+      </div>
+      <div class="field">
+        <div class="lbl"><i class="ico sm" data-i="Time"></i>Considerar tempo</div>
+        <div class="seg text" id="pMode">
+          <button data-v="timeline">Timeline</button>
+          <button data-v="clip">Clipe</button>
+        </div>
+        <div class="hint" id="pModeHint"></div>
+      </div>
+      <label class="check"><input id="pSnap" type="checkbox"><span>Ajustar pela fala</span></label>
+      <div class="hint" style="margin-left:22px">Leva o começo e o fim de cada corte para o começo e o fim de frase mais perto (até 4 s), para não cortar no meio de uma palavra. Usa a transcrição.</div>
+      <label class="check"><input id="pReplace" type="checkbox"><span>Apagar os cortes que o CutCake marcou antes</span></label>
+      <div class="preview" id="pPreview"></div>
+      <div class="ask-btns">
+        <button class="btn full" id="pCreate"><i class="ico sm" data-i="Marker"></i>Criar marcadores</button>
+        <button class="btn secondary full" id="pCancel">Cancelar</button>
+      </div>
+    </div>
   </div>
 </div>
 
